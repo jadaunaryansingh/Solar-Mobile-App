@@ -52,10 +52,25 @@ class EmployeeShell extends StatefulWidget {
 
 class _EmployeeShellState extends State<EmployeeShell> {
   int _currentIndex = 0;
+  int _refreshTick = 0;
+  bool _isRefreshing = false;
   String _userName = 'Employee';
   String _userPhone = '';
   String _userRole = '';
   String _userTeam = '';
+
+  Future<void> _handleRefresh() async {
+    if (_isRefreshing) return;
+    setState(() {
+      _isRefreshing = true;
+      _refreshTick++;
+    });
+    await Future.wait([
+      _loadUserInfo(),
+      Future.delayed(const Duration(milliseconds: 550)),
+    ]);
+    if (mounted) setState(() => _isRefreshing = false);
+  }
 
   @override
   void initState() {
@@ -562,6 +577,8 @@ class _EmployeeShellState extends State<EmployeeShell> {
     return SpGreetingHeader(
       name: _userName == 'Employee' ? '' : _userName,
       role: '${_getTimeGreeting().replaceAll('👋', '').trim()} · ${_getPortalTitle()}',
+      onRefresh: _handleRefresh,
+      isRefreshing: _isRefreshing,
       onBell: () => context.push(AppRoutes.notifications),
       onLogout: _logout,
     );
@@ -576,7 +593,7 @@ class _EmployeeShellState extends State<EmployeeShell> {
       backgroundColor: AppColors.navy900,
       appBar: _buildTopAppBar(context),
       body: SpEntrance(
-        key: ValueKey(safeIndex),
+        key: ValueKey('$safeIndex-$_refreshTick'),
         from: const Offset(0, 18),
         child: _buildBody(safeIndex),
       ),

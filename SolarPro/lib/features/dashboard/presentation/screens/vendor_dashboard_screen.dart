@@ -34,6 +34,18 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
   int _selectedIndex = 0;
   int _selectedDesktopIndex = 0;
   bool _isSidebarCollapsed = false;
+  int _desktopRefreshTick = 0;
+  bool _isDesktopRefreshing = false;
+
+  Future<void> _refreshDesktop() async {
+    if (_isDesktopRefreshing) return;
+    setState(() {
+      _isDesktopRefreshing = true;
+      _desktopRefreshTick++;
+    });
+    await Future.delayed(const Duration(milliseconds: 550));
+    if (mounted) setState(() => _isDesktopRefreshing = false);
+  }
 
   String get _currentDesktopTitle => switch (_selectedDesktopIndex) {
         0 => 'Operations Dashboard',
@@ -76,15 +88,16 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
   Widget _buildDesktopLayout() {
     final desktopPages = [
       DesktopOverviewPane(
+        key: ValueKey('desktop-0-$_desktopRefreshTick'),
         onNavigateTab: (index) => setState(() => _selectedDesktopIndex = index),
       ),
-      const LeadsScreen(),
-      const CustomersScreen(),
-      const PaymentsScreen(),
-      const WorkAssignmentScreen(),
-      const KedlScreen(),
-      const InventoryScreen(),
-      const TicketsScreen(showAppBar: false),
+      LeadsScreen(key: ValueKey('desktop-1-$_desktopRefreshTick')),
+      CustomersScreen(key: ValueKey('desktop-2-$_desktopRefreshTick')),
+      PaymentsScreen(key: ValueKey('desktop-3-$_desktopRefreshTick')),
+      WorkAssignmentScreen(key: ValueKey('desktop-4-$_desktopRefreshTick')),
+      KedlScreen(key: ValueKey('desktop-5-$_desktopRefreshTick')),
+      InventoryScreen(key: ValueKey('desktop-6-$_desktopRefreshTick')),
+      TicketsScreen(key: ValueKey('desktop-7-$_desktopRefreshTick'), showAppBar: false),
     ];
 
     return Scaffold(
@@ -104,6 +117,8 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                 DesktopHeader(
                   title: _currentDesktopTitle,
                   subtitle: _currentDesktopSubtitle,
+                  onRefresh: _refreshDesktop,
+                  isRefreshing: _isDesktopRefreshing,
                   onAddLead: () => setState(() => _selectedDesktopIndex = 1),
                   onRecordPayment: () => setState(() => _selectedDesktopIndex = 3),
                 ),
@@ -231,12 +246,25 @@ class _DashboardHomeState extends State<_DashboardHome> {
   static const _recent = <_RA>[];
   int _pendingCount = 0;
   AdminStats _stats = const AdminStats();
+  bool _isRefreshing = false;
 
   @override
   void initState() {
     super.initState();
-    _loadPendingApprovals();
-    _loadStats();
+    _refreshDashboard();
+  }
+
+  Future<void> _refreshDashboard() async {
+    if (_isRefreshing) return;
+    setState(() => _isRefreshing = true);
+    try {
+      await Future.wait([
+        _loadPendingApprovals(),
+        _loadStats(),
+      ]);
+    } finally {
+      if (mounted) setState(() => _isRefreshing = false);
+    }
   }
 
   Future<void> _loadStats() async {
@@ -259,24 +287,30 @@ class _DashboardHomeState extends State<_DashboardHome> {
 
   @override
   Widget build(BuildContext context) {
-    return CustomScrollView(
-      physics: const BouncingScrollPhysics(),
-      slivers: [
-        // ── App Bar ─────────────────────────────────────────────────────────
-        SliverPersistentHeader(
-          pinned: true,
-          delegate: _HeaderDelegate(
-            MediaQuery.paddingOf(context).top,
-            SpGreetingHeader(
-              name: 'Admin',
-              role: 'Administrator',
-              badge: _pendingCount > 0 ? '$_pendingCount pending' : null,
-              unread: _pendingCount,
-              onBell: () => context.push(AppRoutes.notifications),
-              onLogout: () => _showAdminLogoutDialog(context),
+    return RefreshIndicator(
+      onRefresh: _refreshDashboard,
+      color: AppColors.gold500,
+      backgroundColor: AppColors.navy800,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        slivers: [
+          // ── App Bar ─────────────────────────────────────────────────────────
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _HeaderDelegate(
+              MediaQuery.paddingOf(context).top,
+              SpGreetingHeader(
+                name: 'Admin',
+                role: 'Administrator',
+                badge: _pendingCount > 0 ? '$_pendingCount pending' : null,
+                unread: _pendingCount,
+                onRefresh: _refreshDashboard,
+                isRefreshing: _isRefreshing,
+                onBell: () => context.push(AppRoutes.notifications),
+                onLogout: () => _showAdminLogoutDialog(context),
+              ),
             ),
           ),
-        ),
 
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
@@ -576,6 +610,7 @@ class _DashboardHomeState extends State<_DashboardHome> {
           ),
         ),
       ],
+      ),
     );
   }
 }

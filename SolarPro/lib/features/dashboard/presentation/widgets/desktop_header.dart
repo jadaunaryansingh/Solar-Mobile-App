@@ -6,6 +6,8 @@ import 'package:solar_pro/core/theme/app_theme.dart';
 class DesktopHeader extends StatelessWidget {
   final String title;
   final String subtitle;
+  final VoidCallback? onRefresh;
+  final bool isRefreshing;
   final VoidCallback? onAddLead;
   final VoidCallback? onRecordPayment;
 
@@ -13,6 +15,8 @@ class DesktopHeader extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle = 'Enterprise Solar Management Console',
+    this.onRefresh,
+    this.isRefreshing = false,
     this.onAddLead,
     this.onRecordPayment,
   });
@@ -144,6 +148,34 @@ class DesktopHeader extends StatelessWidget {
           ),
 
           const SizedBox(width: 16),
+
+          if (onRefresh != null) ...[
+            Tooltip(
+              message: isRefreshing ? 'Refreshing…' : 'Refresh',
+              child: IconButton(
+                onPressed: isRefreshing ? null : onRefresh,
+                style: IconButton.styleFrom(
+                  backgroundColor: const Color(0xFF162942),
+                  foregroundColor: AppColors.gold400,
+                  side: BorderSide(color: AppColors.gold500.withValues(alpha: 0.3)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                  ),
+                ),
+                icon: isRefreshing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.gold400,
+                        ),
+                      )
+                    : const Icon(Icons.refresh_rounded, size: 18),
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
 
           if (onAddLead != null) ...[
             ElevatedButton.icon(

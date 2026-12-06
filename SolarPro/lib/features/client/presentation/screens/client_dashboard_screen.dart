@@ -70,10 +70,23 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
     }
   }
 
+  Future<void> _handleManualRefresh() async {
+    await Future.wait([
+      _loadUser(),
+      _loadDashboardData(silent: true),
+    ]);
+  }
+
   Future<void> _loadDashboardData({bool silent = false}) async {
     if (_refreshing) return;
-    _refreshing = true;
-    if (!silent) setState(() => _isLoading = true);
+    if (mounted) {
+      setState(() {
+        _refreshing = true;
+        if (!silent) _isLoading = true;
+      });
+    } else {
+      _refreshing = true;
+    }
 
     try {
       final home = await _clientRepo.getClientHomeData();
@@ -91,7 +104,7 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
 
       if (mounted) {
         setState(() {
-          _homeData = home;
+          _homeData = Map<String, dynamic>.from(home);
           _payments = payList;
           _tickets = ticList;
           _assignedEmployee = emp;
@@ -103,7 +116,11 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
         setState(() => _isLoading = false);
       }
     } finally {
-      _refreshing = false;
+      if (mounted) {
+        setState(() => _refreshing = false);
+      } else {
+        _refreshing = false;
+      }
     }
   }
 
@@ -182,6 +199,8 @@ class _ClientDashboardScreenState extends State<ClientDashboardScreen>
         name: _userName,
         role: 'Client',
         badge: hasOfficer ? empNo : 'Awaiting officer',
+        onRefresh: _handleManualRefresh,
+        isRefreshing: _refreshing,
         onBell: () => context.push(AppRoutes.notifications),
         onLogout: () => _logout(context),
       ),

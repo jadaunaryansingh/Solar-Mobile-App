@@ -9,6 +9,8 @@ class SpGreetingHeader extends StatelessWidget implements PreferredSizeWidget {
   final String name;
   final String role;
   final String? badge;
+  final VoidCallback? onRefresh;
+  final bool isRefreshing;
   final VoidCallback? onBell;
   final VoidCallback? onLogout;
   final int unread;
@@ -18,6 +20,8 @@ class SpGreetingHeader extends StatelessWidget implements PreferredSizeWidget {
     required this.name,
     required this.role,
     this.badge,
+    this.onRefresh,
+    this.isRefreshing = false,
     this.onBell,
     this.onLogout,
     this.unread = 0,
@@ -104,18 +108,47 @@ class SpGreetingHeader extends StatelessWidget implements PreferredSizeWidget {
                   ),
                 ),
               ),
-              if (onBell != null) _HeaderButton(icon: Icons.notifications_none_rounded, onTap: onBell!, dot: unread > 0, ring: true),
+              if (onRefresh != null) ...[
+                Tooltip(
+                  message: isRefreshing ? 'Refreshing…' : 'Refresh',
+                  child: _HeaderButton(
+                    icon: Icons.refresh_rounded,
+                    onTap: isRefreshing ? () {} : onRefresh!,
+                    spin: isRefreshing,
+                    size: 38,
+                    color: isRefreshing ? AppColors.teal500 : AppColors.ink900,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              if (onBell != null)
+                _HeaderButton(
+                  icon: Icons.notifications_none_rounded,
+                  onTap: onBell!,
+                  dot: unread > 0,
+                  ring: true,
+                  size: onRefresh != null ? 38 : 42,
+                ),
               if (onLogout != null) ...[
                 // Every signed-in user (admin, employee, client) can change their password here.
-                const SizedBox(width: 8),
+                SizedBox(width: onRefresh != null ? 6 : 8),
                 Tooltip(
                   message: 'Change password',
-                  child: _HeaderButton(icon: Icons.key_rounded, onTap: () => showChangePasswordSheet(context)),
+                  child: _HeaderButton(
+                    icon: Icons.key_rounded,
+                    onTap: () => showChangePasswordSheet(context),
+                    size: onRefresh != null ? 38 : 42,
+                  ),
                 ),
-                const SizedBox(width: 8),
+                SizedBox(width: onRefresh != null ? 6 : 8),
                 Tooltip(
                   message: 'Log out',
-                  child: _HeaderButton(icon: Icons.logout_rounded, onTap: onLogout!, color: AppColors.error),
+                  child: _HeaderButton(
+                    icon: Icons.logout_rounded,
+                    onTap: onLogout!,
+                    color: AppColors.error,
+                    size: onRefresh != null ? 38 : 42,
+                  ),
                 ),
               ],
             ],
@@ -131,21 +164,51 @@ class _HeaderButton extends StatefulWidget {
   final VoidCallback onTap;
   final bool dot;
   final bool ring;
+  final bool spin;
+  final double size;
   final Color color;
-  const _HeaderButton({required this.icon, required this.onTap, this.dot = false, this.ring = false, this.color = AppColors.ink900});
+  const _HeaderButton({
+    required this.icon,
+    required this.onTap,
+    this.dot = false,
+    this.ring = false,
+    this.spin = false,
+    this.size = 42,
+    this.color = AppColors.ink900,
+  });
 
   @override
   State<_HeaderButton> createState() => _HeaderButtonState();
 }
 
 class _HeaderButtonState extends State<_HeaderButton> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 3200));
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: Duration(milliseconds: widget.spin ? 800 : 3200),
+  );
 
   @override
   void initState() {
     super.initState();
-    if (widget.ring) _c.repeat();
+    if (widget.ring || widget.spin) _c.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HeaderButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.spin != oldWidget.spin) {
+      if (widget.spin) {
+        _c.duration = const Duration(milliseconds: 800);
+        _c.repeat();
+      } else {
+        _c.stop();
+        _c.reset();
+        if (widget.ring) {
+          _c.duration = const Duration(milliseconds: 3200);
+          _c.repeat();
+        }
+      }
+    }
   }
 
   @override
@@ -159,8 +222,8 @@ class _HeaderButtonState extends State<_HeaderButton> with SingleTickerProviderS
     return SpPressable(
       onTap: widget.onTap,
       child: Container(
-        width: 42,
-        height: 42,
+        width: widget.size,
+        height: widget.size,
         decoration: AppDecor.card(radius: AppRadius.md, shadowOffset: 2),
         child: Stack(
           alignment: Alignment.center,
@@ -168,12 +231,15 @@ class _HeaderButtonState extends State<_HeaderButton> with SingleTickerProviderS
             AnimatedBuilder(
               animation: _c,
               builder: (context, child) {
+                if (widget.spin) {
+                  return Transform.rotate(angle: _c.value * math.pi * 2, child: child);
+                }
                 // A short bell "ring" at the start of every loop.
                 final t = _c.value;
                 final a = t < 0.2 ? math.sin(t / 0.2 * math.pi * 5) * 0.3 * (1 - t / 0.2) : 0.0;
                 return Transform.rotate(angle: a, alignment: Alignment.topCenter, child: child);
               },
-              child: Icon(widget.icon, size: 21, color: widget.color),
+              child: Icon(widget.icon, size: widget.size <= 38 ? 19 : 21, color: widget.color),
             ),
             if (widget.dot)
               Positioned(
