@@ -237,7 +237,11 @@ class AuthService:
             raise BadRequestException("Please enter your full name.")
 
         db = _db()
-        if db["users"].find_one({"$or": [{"phone": clean_phone}, {"email": clean_email}]}):
+        existing = db["users"].find_one({
+            "$or": [{"phone": clean_phone}, {"email": clean_email}],
+            "deleted_at": None,
+        })
+        if existing:
             # Existing accounts are never modified by sign-up (prevents takeover).
             raise BadRequestException("An account with this mobile number or email already exists. Please sign in.")
 
@@ -264,8 +268,12 @@ class AuthService:
         }
         try:
             db["users"].insert_one(doc)
-        except Exception:
-            raise BadRequestException("An account with this mobile number or email already exists. Please sign in.")
+        except Exception as e:
+            from pymongo.errors import DuplicateKeyError
+            if isinstance(e, DuplicateKeyError):
+                raise BadRequestException("An account with this mobile number or email already exists. Please sign in.")
+            logger.error("register_user_insert_failed", error=str(e))
+            raise BadRequestException("Could not create account right now. Please try again.")
 
         # Every new account proves both contact points: a code to the email and
         # a separate code by SMS to the mobile (see verify_signup).

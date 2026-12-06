@@ -289,7 +289,7 @@ def mongo_create_lead(lead_data: Dict[str, Any]) -> Dict[str, Any]:
     db = get_mongo_db()
     if db is None:
         raise RuntimeError("MongoDB is not available.")
-    from app.core.access import find_verified_client_for_contact
+    from app.core.access import find_client_for_lead_contact
     leads_col = db["leads"]
     now = datetime.now(timezone.utc)
     lead_id = str(uuid.uuid4())
@@ -300,7 +300,7 @@ def mongo_create_lead(lead_data: Dict[str, Any]) -> Dict[str, Any]:
         clean_phone = raw_phone
     raw_email = sanitize_input(lead_data.get("email") or "")
     clean_email = raw_email.strip().lower() if raw_email else None
-    matched_client = find_verified_client_for_contact(phone=clean_phone, email=clean_email)
+    matched_client = find_client_for_lead_contact(phone=clean_phone, email=clean_email)
     linked_uid = str(matched_client["_id"]) if matched_client else lead_data.get("user_id")
     if not clean_email and matched_client and matched_client.get("email"):
         clean_email = str(matched_client["email"]).strip().lower()

@@ -145,6 +145,52 @@ def _verified_contact_clauses(user: Any) -> list:
     return clauses
 
 
+def _lead_contact_clauses(user: Any) -> list:
+    """Return Mongo match clauses for unconverted leads by phone or email of ``user``.
+
+    Unconverted leads (and their quotations) link immediately for signed-in clients
+    by phone or email even if SMS OTP has not been completed yet, whereas full
+    customer projects remain gated by ``_verified_contact_clauses``.
+    """
+    import re
+    clauses = []
+    phone = str(_user_attr(user, "phone") or "").strip()
+    if phone:
+        clauses.append({"phone": phone})
+        clauses.append({"mobile": phone})
+    email = str(_user_attr(user, "email") or "").strip().lower()
+    if email:
+        clauses.append({"email": email})
+        clauses.append({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
+    return clauses
+
+
+def find_client_for_lead_contact(phone: Optional[str] = None, email: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Find an already-registered client account whose phone or email matches a lead."""
+    import re
+    conds = []
+    if phone:
+        clean_p = str(phone).strip()
+        if clean_p:
+            conds.append({"phone": clean_p})
+    if email:
+        clean_e = str(email).strip().lower()
+        if clean_e:
+            conds.append({
+                "$or": [
+                    {"email": clean_e},
+                    {"email": {"$regex": f"^{re.escape(clean_e)}$", "$options": "i"}},
+                ],
+            })
+    if not conds:
+        return None
+    return _db()["users"].find_one({
+        "role": "client",
+        "deleted_at": None,
+        "$or": conds,
+    })
+
+
 def find_verified_client_for_contact(phone: Optional[str] = None, email: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Find an already-registered client account whose verified phone or verified email matches."""
     import re
@@ -173,9 +219,11 @@ def find_verified_client_for_contact(phone: Optional[str] = None, email: Optiona
 
 
 def client_lead(user: Any) -> Optional[Dict[str, Any]]:
-    """Return the active (unconverted) lead owned by a client user, linking it by verified phone or email if safe.
+    """Return the active (unconverted) lead owned by a client user.
 
-    Also links any converted lead (and its target customer) that matches the client's verified phone or email.
+    Unconverted leads link immediately by the client's phone or email so that
+    clients see their active lead and quotations right away. Converted leads
+    link their target customer only when the matching phone/email is verified.
     """
     if role_of(user) not in CLIENT_ROLES:
         return None
@@ -186,15 +234,22 @@ def client_lead(user: Any) -> Optional[Dict[str, Any]]:
     if raw_id and raw_id != uid:
         id_conds.append({"user_id": raw_id})
 
-    contact_clauses = _verified_contact_clauses(user)
+    lead_clauses = _lead_contact_clauses(user)
+    verified_clauses = _verified_contact_clauses(user)
     unowned_clause = {"$or": [{"user_id": None}, {"user_id": {"$exists": False}}, {"user_id": ""}, *id_conds]}
 
-    # Link any matching leads (active or converted) to this client's user_id.
-    if contact_clauses:
-        matching_leads = list(
-            db["leads"].find({"$and": [{"$or": contact_clauses}, unowned_clause]}).sort("created_at", -1)
+    # 1. Link any unconverted matching leads by phone or email immediately.
+    if lead_clauses:
+        matching_open = list(
+            db["leads"].find({
+                "$and": [
+                    {"$or": lead_clauses},
+                    {"status": {"$ne": "converted"}},
+                    unowned_clause,
+                ]
+            }).sort("created_at", -1)
         )
-        for ld in matching_leads:
+        for ld in matching_open:
             updates: Dict[str, Any] = {"user_id": uid}
             user_email = str(_user_attr(user, "email") or "").strip().lower()
             if user_email and not ld.get("email"):
@@ -202,8 +257,22 @@ def client_lead(user: Any) -> Optional[Dict[str, Any]]:
             if ld.get("user_id") != uid or "email" in updates:
                 db["leads"].update_one({"_id": ld["_id"]}, {"$set": updates})
                 ld.update(updates)
-            # If this lead was already converted into a customer, ensure the customer is linked too.
-            if ld.get("status") == "converted" and ld.get("customer_id"):
+
+    # 2. For already-converted leads, link their customer only via verified contact.
+    if verified_clauses:
+        matching_converted = list(
+            db["leads"].find({
+                "$and": [
+                    {"$or": verified_clauses},
+                    {"status": "converted"},
+                    unowned_clause,
+                ]
+            }).sort("created_at", -1)
+        )
+        for ld in matching_converted:
+            if ld.get("user_id") != uid:
+                db["leads"].update_one({"_id": ld["_id"]}, {"$set": {"user_id": uid}})
+            if ld.get("customer_id"):
                 cid = str(ld["customer_id"])
                 db["customers"].update_one(
                     {"$and": [{"$or": [{"_id": cid}, {"id": cid}]}, unowned_clause]},

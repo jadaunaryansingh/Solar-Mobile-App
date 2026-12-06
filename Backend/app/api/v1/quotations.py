@@ -125,11 +125,15 @@ def _notify(title: str, body: str, *, user_id: Optional[str] = None, role: Optio
 
 
 def _client_user_id(target: dict) -> Optional[str]:
-    """The client account for a project or lead: the linked one, else the verified
-    client account matching the phone or email."""
+    """The client account for a project or lead: the linked one, else the matching
+    client account by phone or email."""
     if target.get("user_id"):
         return str(target["user_id"])
-    matched = access.find_verified_client_for_contact(
+    # For unconverted leads, match any registered client by phone/email; for
+    # customers, require verified contact.
+    is_lead = target.get("stage") is None and target.get("lead_id") is None
+    finder = access.find_client_for_lead_contact if is_lead else access.find_verified_client_for_contact
+    matched = finder(
         phone=target.get("phone") or target.get("mobile"),
         email=target.get("email"),
     )

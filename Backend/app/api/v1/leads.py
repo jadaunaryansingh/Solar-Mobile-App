@@ -131,7 +131,7 @@ async def create_lead(payload: LeadIn, current_user: MongoUserProxy = Depends(re
     email = _email(payload.email)
     if referral and db["leads"].find_one({"phone": phone, "status": {"$nin": ["lost", "closed"]}}):
         raise BadRequestException("This customer is already a lead. Sales is on it.")
-    matched_client = access.find_verified_client_for_contact(phone=phone, email=email)
+    matched_client = access.find_client_for_lead_contact(phone=phone, email=email)
     linked_uid = str(matched_client["_id"]) if matched_client else None
     if not email and matched_client and matched_client.get("email"):
         email = str(matched_client["email"]).strip().lower()
@@ -235,7 +235,7 @@ async def update_lead(lead_id: str, payload: LeadPatch, current_user: MongoUserP
     if not lead.get("assigned_sales_id") and not access.is_admin(current_user):
         updates["assigned_sales_id"], updates["assigned_sales_name"] = current_user.id, current_user.name
     if not lead.get("user_id") or "phone" in updates or "email" in updates:
-        matched_client = access.find_verified_client_for_contact(
+        matched_client = access.find_client_for_lead_contact(
             phone=updates.get("phone") or lead.get("phone"),
             email=updates.get("email") if "email" in updates else lead.get("email"),
         )
